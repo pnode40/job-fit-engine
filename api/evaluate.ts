@@ -1,6 +1,31 @@
 import { VercelRequest, VercelResponse } from '@vercel/node';
 import { GoogleGenAI, Type } from "@google/genai";
 
+// Models to try in order. If Google reports a model as overloaded or rate-limited,
+// fall through to the next one instead of failing the request.
+const MODEL_CHAIN = [
+  process.env.GEMINI_MODEL || "gemini-3.8-flash",
+  ...(process.env.GEMINI_FALLBACK_MODELS || "gemini-2.5-flash,gemini-3.5-flash-lite").split(",").map((m) => m.trim()).filter(Boolean),
+];
+
+function isTransientError(error: unknown): boolean {
+  return /\b(429|500|503|504)\b|UNAVAILABLE|RESOURCE_EXHAUSTED|high demand|overloaded/i.test(String(error));
+}
+
+async function generateWithFallback<T>(call: (model: string) => Promise<T>): Promise<T> {
+  let lastError: unknown;
+  for (const model of MODEL_CHAIN) {
+    try {
+      return await call(model);
+    } catch (error) {
+      lastError = error;
+      if (!isTransientError(error)) throw error;
+      console.warn(JSON.stringify({ event: "model_fallback", model, error: String(error).slice(0, 200) }));
+    }
+  }
+  throw lastError;
+}
+
 export default async function handler(req: VercelRequest, res: VercelResponse) {
   // 1. Strict Origin Validation
   const allowedOrigins = [
@@ -87,8 +112,8 @@ Job Description:
 ${jobDescription}
 `;
 
-    const response = await ai.models.generateContent({
-      model: process.env.GEMINI_MODEL || "gemini-3.8-flash",
+    const response = await generateWithFallback((model) => ai.models.generateContent({
+      model,
       contents: prompt,
       config: {
         temperature: 0,
@@ -146,7 +171,7 @@ ${jobDescription}
           required: ["levelingAnalysis", "skillsScore", "seniorityScore", "domainScore", "goodFitReasons", "badFitReasons", "recommendationReasoning", "keywords", "mustHaveGapCount"],
         },
       },
-    });
+    }));
 
     const text = response.text;
     if (!text) throw new Error("No response from AI");
