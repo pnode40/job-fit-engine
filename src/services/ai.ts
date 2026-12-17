@@ -21,6 +21,8 @@ async function withNetworkRetry<T>(fn: () => Promise<T>, maxRetries = 2): Promis
 }
 
 export interface JobFitEvaluation {
+  jobTitle?: string;
+  company?: string;
   levelingAnalysis: string;
   matchScore: number;
   baseComposite: number;

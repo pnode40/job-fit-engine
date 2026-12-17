@@ -10,6 +10,7 @@ type Status = "queued" | "running" | "done" | "error";
 export interface BatchItem {
   id: string;
   title: string;
+  titleEdited?: boolean;
   jd: string;
   status: Status;
   evaluation?: JobFitEvaluation;
@@ -36,7 +37,7 @@ export function cleanJobText(raw: string): string {
 
 function guessTitle(text: string): string {
   const first = text.split("\n").map((l) => l.trim()).find((l) => l.length > 0) || "Untitled job";
-  return first.replace(/^about the job$/i, "Untitled job").slice(0, 90);
+  return first.replace(/^about the job$/i, "Untitled job").replace(/^job title:\s*/i, "").slice(0, 90);
 }
 
 function loadItems(): BatchItem[] {
@@ -98,7 +99,9 @@ export function BatchView({ dossierContent, onOpen, onBack }: BatchViewProps) {
         update(next.id, { status: "running", error: undefined });
         try {
           const evaluation = await evaluateJobFit(dossierContent, next.jd);
-          update(next.id, { status: "done", evaluation });
+          const named = [evaluation.jobTitle, evaluation.company].map((x) => (x || "").trim()).filter(Boolean).join(" · ");
+          const edited = itemsRef.current.find((i) => i.id === next.id)?.titleEdited;
+          update(next.id, { status: "done", evaluation, ...(named && !edited ? { title: named.slice(0, 120) } : {}) });
         } catch (e) {
           update(next.id, { status: "error", error: e instanceof Error ? e.message : String(e) });
         }
@@ -179,7 +182,7 @@ export function BatchView({ dossierContent, onOpen, onBack }: BatchViewProps) {
                   <input
                     className="w-full bg-transparent text-sm text-zinc-200 font-medium outline-none focus:text-white truncate"
                     value={item.title}
-                    onChange={(e) => update(item.id, { title: e.target.value })}
+                    onChange={(e) => update(item.id, { title: e.target.value, titleEdited: true })}
                     aria-label="Job title"
                   />
                   <div className="flex flex-wrap items-center gap-2 mt-1">

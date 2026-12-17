@@ -143,6 +143,14 @@ ${jobDescription}
         responseSchema: {
           type: Type.OBJECT,
           properties: {
+            jobTitle: {
+              type: Type.STRING,
+              description: "The job title exactly as the JD states it. Empty string if the JD gives none.",
+            },
+            company: {
+              type: Type.STRING,
+              description: "The hiring company's name as the JD states it (the end client if a recruiter posted it and names the client). Empty string if not stated.",
+            },
             levelingAnalysis: {
               type: Type.STRING,
               description: "A strict analysis comparing the seniority, scale, and expected trajectory of the target role against the candidate's actual footprint. Must define the 'gap' if one exists, in either direction.",
@@ -209,8 +217,8 @@ ${jobDescription}
               }
             },
           },
-          required: ["levelingAnalysis", "mustHaveRequirements", "goodFitReasons", "badFitReasons", "preferenceConflicts", "aboveRoleLevel", "skillsScore", "seniorityScore", "domainScore", "recommendationReasoning", "keywords"],
-          propertyOrdering: ["levelingAnalysis", "mustHaveRequirements", "goodFitReasons", "badFitReasons", "preferenceConflicts", "aboveRoleLevel", "skillsScore", "seniorityScore", "domainScore", "recommendationReasoning", "keywords"],
+          required: ["jobTitle", "company", "levelingAnalysis", "mustHaveRequirements", "goodFitReasons", "badFitReasons", "preferenceConflicts", "aboveRoleLevel", "skillsScore", "seniorityScore", "domainScore", "recommendationReasoning", "keywords"],
+          propertyOrdering: ["jobTitle", "company", "levelingAnalysis", "mustHaveRequirements", "goodFitReasons", "badFitReasons", "preferenceConflicts", "aboveRoleLevel", "skillsScore", "seniorityScore", "domainScore", "recommendationReasoning", "keywords"],
         },
       },
     }));
