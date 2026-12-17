@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { evaluateJobFit, type JobFitEvaluation } from "../services/ai";
+import { evaluateJobFit, type JobFitEvaluation, type GeneratedDocuments } from "../services/ai";
 import { Button } from "./ui/button";
 import { Textarea } from "./ui/textarea";
 import { cn } from "../lib/utils";
@@ -12,13 +12,14 @@ export interface BatchItem {
   title: string;
   titleEdited?: boolean;
   seen?: boolean;
+  documents?: GeneratedDocuments;
   jd: string;
   status: Status;
   evaluation?: JobFitEvaluation;
   error?: string;
 }
 
-const STORAGE_KEY = "jfe_batch";
+export const STORAGE_KEY = "jfe_batch";
 const CONCURRENCY = 2;
 
 // LinkedIn copies carry markdown links with very long tracking URLs and UI text.
@@ -41,7 +42,7 @@ function guessTitle(text: string): string {
   return first.replace(/^about the job$/i, "Untitled job").replace(/^job title:\s*/i, "").slice(0, 90);
 }
 
-function loadItems(): BatchItem[] {
+export function loadItems(): BatchItem[] {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) return [];
@@ -51,6 +52,15 @@ function loadItems(): BatchItem[] {
   } catch {
     return [];
   }
+}
+
+// Called from a job's own tab: store generated materials on that job without
+// touching anything else in the list.
+export function saveDocumentsForJob(id: string, documents: GeneratedDocuments): void {
+  try {
+    const items = JSON.parse(localStorage.getItem(STORAGE_KEY) || "[]") as BatchItem[];
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(items.map((i) => (i.id === id ? { ...i, documents } : i))));
+  } catch { /* storage full or unavailable */ }
 }
 
 const VERDICT: Record<string, { label: string; cls: string }> = {
@@ -63,7 +73,7 @@ const VERDICT: Record<string, { label: string; cls: string }> = {
 
 interface BatchViewProps {
   dossierContent: string;
-  onOpen: (jobDescription: string, evaluation: JobFitEvaluation) => void;
+  onOpen: (id: string) => void;
   onBack: () => void;
 }
 
@@ -74,9 +84,28 @@ export function BatchView({ dossierContent, onOpen, onBack }: BatchViewProps) {
   const itemsRef = useRef(items);
   itemsRef.current = items;
 
+  // Save the list, keeping materials that a job tab stored in the meantime.
   useEffect(() => {
-    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(items)); } catch { /* storage full or unavailable */ }
+    try {
+      const stored = JSON.parse(localStorage.getItem(STORAGE_KEY) || "[]") as BatchItem[];
+      const docs = new Map(stored.filter((i) => i.documents).map((i) => [i.id, i.documents]));
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(items.map((i) => (i.documents || !docs.has(i.id) ? i : { ...i, documents: docs.get(i.id) }))));
+    } catch { /* storage full or unavailable */ }
   }, [items]);
+
+  // Pick up materials generated in other tabs.
+  useEffect(() => {
+    const onStorage = (e: StorageEvent) => {
+      if (e.key !== STORAGE_KEY || !e.newValue) return;
+      try {
+        const stored = JSON.parse(e.newValue) as BatchItem[];
+        const docs = new Map(stored.filter((i) => i.documents).map((i) => [i.id, i.documents]));
+        setItems((prev) => prev.map((i) => (!i.documents && docs.has(i.id) ? { ...i, documents: docs.get(i.id) } : i)));
+      } catch { /* ignore malformed */ }
+    };
+    window.addEventListener("storage", onStorage);
+    return () => window.removeEventListener("storage", onStorage);
+  }, []);
 
   const update = (id: string, patch: Partial<BatchItem>) =>
     setItems((prev) => prev.map((i) => (i.id === id ? { ...i, ...patch } : i)));
@@ -200,11 +229,12 @@ export function BatchView({ dossierContent, onOpen, onBack }: BatchViewProps) {
                       </span>
                     )}
                     {item.status === "error" && <span className="text-[10px] text-red-400 truncate">{item.error}</span>}
+                    {item.documents && <span className="text-[10px] text-emerald-400">Resume & letter saved</span>}
                   </div>
                 </div>
                 <div className="flex items-center gap-1 shrink-0">
                   {item.status === "done" && ev && (
-                    <Button size="sm" variant="ghost" className="text-blue-300 hover:text-white" onClick={() => { update(item.id, { seen: true }); onOpen(item.jd, ev); }}>
+                    <Button size="sm" variant="ghost" className="text-blue-300 hover:text-white" onClick={() => { update(item.id, { seen: true }); onOpen(item.id); }}>
                       Open <ArrowRight className="w-3 h-3 ml-1" />
                     </Button>
                   )}

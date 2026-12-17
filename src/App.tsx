@@ -21,7 +21,7 @@ import { cn } from "./lib/utils";
 import { motion, AnimatePresence } from "framer-motion";
 import { IngestionView, GENERATION_PHASES } from "./components/IngestionView";
 import { VerdictView } from "./components/VerdictView";
-import { BatchView } from "./components/BatchView";
+import { BatchView, loadItems, saveDocumentsForJob } from "./components/BatchView";
 import { AssetFactory } from "./components/AssetFactory";
 import { useToast } from "./components/Toast";
 // pdfjs-dist and mammoth are lazy-loaded only when needed (see handleFileUpload).
@@ -61,6 +61,8 @@ export default function App() {
   const [jobDescription, setJobDescription] = useState("");
   const [activeStep, setActiveStep] = useState(1);
   const [activeTab, setActiveTab] = useState("resume");
+  // Set when this tab was opened from the batch list for one job (?job=<id>).
+  const [batchJobId] = useState(() => new URLSearchParams(window.location.search).get("job"));
   const [batchMode, setBatchMode] = useState(() => safeGetItem("jfe_batch_mode") === "1");
 
   const [isEvaluating, setIsEvaluating] = useState(false);
@@ -98,6 +100,23 @@ export default function App() {
       }
     }
   }, []);
+
+  // A job opened from the batch list in its own tab: load that job, its analysis,
+  // and any materials already generated for it.
+  useEffect(() => {
+    if (!batchJobId) return;
+    const item = loadItems().find((i) => i.id === batchJobId);
+    if (!item || !item.evaluation) {
+      toast.error("That job is no longer in your batch list.");
+      return;
+    }
+    setJobDescription(item.jd);
+    setEvaluation(item.evaluation);
+    setDocuments(item.documents ?? null);
+    setActiveStep(3);
+    document.title = `${item.title} · Job Fit Engine`;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [batchJobId]);
 
   const handleSaveDossier = (content: string) => {
     setDossierContent(content);
@@ -256,12 +275,8 @@ export default function App() {
     safeSetItem("jfe_batch_mode", on ? "1" : "0");
   };
 
-  const handleOpenFromBatch = (jd: string, result: JobFitEvaluation) => {
-    setJobDescription(jd);
-    setEvaluation(result);
-    setDocuments(null);
-    setPitchMode(false);
-    setActiveStep(3);
+  const handleOpenFromBatch = (id: string) => {
+    window.open(`${window.location.pathname}?job=${encodeURIComponent(id)}`, "_blank");
   };
 
   const handleNewApplication = () => {
@@ -279,6 +294,11 @@ export default function App() {
     if (dossierContent.trim().length > 50) return 2;
     return 1;
   };
+
+  // In a job tab, keep that job's materials (including edits) saved with it.
+  useEffect(() => {
+    if (batchJobId && documents) saveDocumentsForJob(batchJobId, documents);
+  }, [batchJobId, documents]);
 
   useEffect(() => {
     if (evaluation && !documents) setActiveStep(3);
@@ -609,8 +629,8 @@ export default function App() {
                 evaluation={evaluation}
                 tier={tier}
                 isGenerating={isGenerating}
-                onGenerateAssets={() => handleGenerate(false)}
-                onDraftPitchNarrative={() => handleGenerate(true)}
+                onGenerateAssets={() => (documents ? (setActiveTab("resume"), setActiveStep(4)) : handleGenerate(false))}
+                onDraftPitchNarrative={() => (documents ? (setActiveTab("coverLetter"), setActiveStep(4)) : handleGenerate(true))}
                 onAnalyzeAnother={handleNewApplication}
                 onEditJD={() => setActiveStep(2)}
               />
