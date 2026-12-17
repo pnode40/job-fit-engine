@@ -243,7 +243,8 @@ ${jobDescription}
     );
 
     // Must-have penalty, counted here from the list (never trusted as a bare number):
-    // missing = 1 gap, partial = half a gap; 15% per gap, capped at 40%.
+    // missing = 1 gap; partial costs nothing here (adjacent experience is
+    // already reflected in the dimension scores); 15% per gap, capped at 40%.
     // Safety net: logistics (travel, location, onsite, contract type, pay) are never qualifications.
     // If the model lists one anyway, move it to preferenceConflicts instead of counting it.
     const LOGISTICS = /\d+\s*%\s*(of\s*)?travel|travel[^.]{0,20}\d+\s*%|ability to travel|willing(ness)? to travel|travel (is )?required|\brelocat|\bon-?site\b|\bin[- ]person\b|\blocal to\b|\blocal (candidates|consultants|only)\b|\bhybrid (schedule|role|position|work|\(|\d)|\bremote (only|position|role|work)\b|\bW-?2\b|\bcontract (role|position|basis|only)\b|\bpay (range|rate)\b|\bsalary\b/i;
@@ -254,7 +255,7 @@ ${jobDescription}
       .filter((r: any) => LOGISTICS.test(r.requirement) && r.status !== 'met')
       .map((r: any) => `Job requires: ${r.requirement}`);
     const mustHaveGapCount = mustHaveRequirements.reduce(
-      (n: number, r: any) => n + (r.status === 'missing' ? 1 : r.status === 'partial' ? 0.5 : 0), 0);
+      (n: number, r: any) => n + (r.status === 'missing' ? 1 : 0), 0);
     let matchScore = baseComposite;
     if (mustHaveGapCount > 0) {
       const penalty = Math.min(mustHaveGapCount * 0.15, 0.4);
