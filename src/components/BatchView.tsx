@@ -11,6 +11,7 @@ export interface BatchItem {
   id: string;
   title: string;
   titleEdited?: boolean;
+  seen?: boolean;
   jd: string;
   status: Status;
   evaluation?: JobFitEvaluation;
@@ -101,7 +102,7 @@ export function BatchView({ dossierContent, onOpen, onBack }: BatchViewProps) {
           const evaluation = await evaluateJobFit(dossierContent, next.jd);
           const named = [evaluation.jobTitle, evaluation.company].map((x) => (x || "").trim()).filter(Boolean).join(" · ");
           const edited = itemsRef.current.find((i) => i.id === next.id)?.titleEdited;
-          update(next.id, { status: "done", evaluation, ...(named && !edited ? { title: named.slice(0, 120) } : {}) });
+          update(next.id, { status: "done", evaluation, seen: false, ...(named && !edited ? { title: named.slice(0, 120) } : {}) });
         } catch (e) {
           update(next.id, { status: "error", error: e instanceof Error ? e.message : String(e) });
         }
@@ -113,11 +114,11 @@ export function BatchView({ dossierContent, onOpen, onBack }: BatchViewProps) {
 
   const queued = items.filter((i) => i.status === "queued").length;
   const done = items.filter((i) => i.status === "done");
-  const ranked = [...items].sort((a, b) => {
-    const order = (i: BatchItem) => (i.status === "done" ? 0 : i.status === "running" ? 1 : i.status === "queued" ? 2 : 3);
-    if (order(a) !== order(b)) return order(a) - order(b);
-    return (b.evaluation?.matchScore ?? 0) - (a.evaluation?.matchScore ?? 0);
-  });
+  // Unscored jobs (new, scoring, failed) first, newest on top; then scored jobs by score.
+  const ranked = [
+    ...items.filter((i) => i.status !== "done").reverse(),
+    ...items.filter((i) => i.status === "done").sort((a, b) => (b.evaluation?.matchScore ?? 0) - (a.evaluation?.matchScore ?? 0)),
+  ];
 
   return (
     <div className="space-y-6">
@@ -157,7 +158,7 @@ export function BatchView({ dossierContent, onOpen, onBack }: BatchViewProps) {
       {items.length > 0 && (
         <div className="bg-zinc-900/40 border border-zinc-800/50 rounded-2xl divide-y divide-zinc-800/60">
           <div className="flex justify-between items-center px-4 py-3 text-xs text-zinc-500">
-            <span>{items.length} job{items.length === 1 ? "" : "s"} · {done.length} scored · ranked by score</span>
+            <span>{items.length} job{items.length === 1 ? "" : "s"} · {done.length} scored · new jobs on top, then ranked by score</span>
             <button
               className="hover:text-red-400 disabled:opacity-40"
               disabled={running}
@@ -171,7 +172,7 @@ export function BatchView({ dossierContent, onOpen, onBack }: BatchViewProps) {
             const v = ev ? VERDICT[ev.recommendation] : undefined;
             const warnings = (ev?.preferenceConflicts?.length ?? 0) + (ev?.aboveRoleLevel ? 1 : 0);
             return (
-              <div key={item.id} className="px-4 py-3 flex items-center gap-3">
+              <div key={item.id} className={cn("px-4 py-3 flex items-center gap-3 transition-colors", item.status === "done" && item.seen === false && "bg-blue-500/[0.07]")}>
                 <div className="w-14 text-center shrink-0">
                   {item.status === "done" && ev && <span className="text-2xl font-bold text-white">{ev.matchScore}</span>}
                   {item.status === "running" && <Loader2 className="w-5 h-5 mx-auto animate-spin text-blue-400" />}
@@ -186,6 +187,9 @@ export function BatchView({ dossierContent, onOpen, onBack }: BatchViewProps) {
                     aria-label="Job title"
                   />
                   <div className="flex flex-wrap items-center gap-2 mt-1">
+                    {item.status === "done" && item.seen === false && (
+                      <span className="text-[10px] px-2 py-0.5 rounded-full bg-blue-500 text-white font-semibold">New</span>
+                    )}
                     {v && <span className={cn("text-[10px] px-2 py-0.5 rounded-full border font-semibold", v.cls)}>{v.label}</span>}
                     {ev?.runScores && ev.runScores.length > 1 && (
                       <span className="text-[10px] font-mono text-zinc-600">{ev.runScores.join(" / ")}</span>
@@ -200,7 +204,7 @@ export function BatchView({ dossierContent, onOpen, onBack }: BatchViewProps) {
                 </div>
                 <div className="flex items-center gap-1 shrink-0">
                   {item.status === "done" && ev && (
-                    <Button size="sm" variant="ghost" className="text-blue-300 hover:text-white" onClick={() => onOpen(item.jd, ev)}>
+                    <Button size="sm" variant="ghost" className="text-blue-300 hover:text-white" onClick={() => { update(item.id, { seen: true }); onOpen(item.jd, ev); }}>
                       Open <ArrowRight className="w-3 h-3 ml-1" />
                     </Button>
                   )}
