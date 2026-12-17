@@ -56,7 +56,7 @@ JOB DESCRIPTION:
 ${fixture.jobDescription}`;
 
     const response = await ai.models.generateContent({
-      model: process.env.GEMINI_JUDGE_MODEL || "gemini-3.8-flash",
+      model: process.env.GEMINI_JUDGE_MODEL || "gemini-3.5-flash-lite",
       contents: prompt,
     });
 

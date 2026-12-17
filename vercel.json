@@ -1,13 +1,27 @@
 {
   "buildCommand": "vite build",
   "outputDirectory": "dist",
+  "functions": {
+    "api/*.ts": {
+      "maxDuration": 60
+    }
+  },
   "github": {
     "productionBranch": "main"
   },
   "rewrites": [
-    { "source": "/api/evaluate", "destination": "/api/evaluate" },
-    { "source": "/api/generate", "destination": "/api/generate" },
-    { "source": "/((?!api/).*)", "destination": "/index.html" }
+    {
+      "source": "/api/evaluate",
+      "destination": "/api/evaluate"
+    },
+    {
+      "source": "/api/generate",
+      "destination": "/api/generate"
+    },
+    {
+      "source": "/((?!api/).*)",
+      "destination": "/index.html"
+    }
   ],
   "headers": [
     {
