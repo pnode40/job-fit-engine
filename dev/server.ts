@@ -3,6 +3,7 @@ import express from "express";
 import { createServer as createViteServer } from "vite";
 import evaluateHandler from "../api/evaluate";
 import generateHandler from "../api/generate";
+import evalJudgeHandler from "../api/eval-judge";
 
 if (!process.env.GEMINI_API_KEY) {
   console.error('FATAL: GEMINI_API_KEY is not set');
@@ -13,7 +14,7 @@ async function startServer() {
   const app = express();
   const PORT = 3000;
 
-  app.use(express.json());
+  app.use(express.json({ limit: '1mb' }));
 
   // API routes FIRST
   app.post("/api/evaluate", async (req, res) => {
@@ -32,6 +33,18 @@ async function startServer() {
     try {
       // @ts-ignore - VercelRequest is compatible with Express Request for our purposes
       await generateHandler(req, res);
+    } catch (e) {
+      console.error(e);
+      if (!res.headersSent) {
+        res.status(500).json({ error: 'Internal Server Error' });
+      }
+    }
+  });
+
+  app.post("/api/eval-judge", async (req, res) => {
+    try {
+      // @ts-ignore - VercelRequest is compatible with Express Request for our purposes
+      await evalJudgeHandler(req, res);
     } catch (e) {
       console.error(e);
       if (!res.headersSent) {

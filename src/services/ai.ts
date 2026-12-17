@@ -1,4 +1,6 @@
-// Retry wrapper: retries only on network failures (TypeError) and timeouts (AbortError).
+// Retry wrapper: retries only on network failures (TypeError).
+// Does NOT retry timeouts: the server may still be running (and billing) the original
+// LLM call, so a retry would double the cost and triple the wait.
 // Does NOT retry on HTTP error responses (4xx/5xx) since those are valid server responses.
 async function withNetworkRetry<T>(fn: () => Promise<T>, maxRetries = 2): Promise<T> {
   let lastError: unknown;
@@ -8,8 +10,7 @@ async function withNetworkRetry<T>(fn: () => Promise<T>, maxRetries = 2): Promis
     } catch (error) {
       lastError = error;
       const isNetworkError = error instanceof TypeError;
-      const isAbortError = error instanceof DOMException && error.name === 'AbortError';
-      if ((isNetworkError || isAbortError) && attempt < maxRetries) {
+      if (isNetworkError && attempt < maxRetries) {
         await new Promise((resolve) => setTimeout(resolve, 1000));
         continue;
       }
@@ -47,7 +48,7 @@ export async function evaluateJobFit(
 ): Promise<JobFitEvaluation> {
   return withNetworkRetry(async () => {
     const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 45000);
+    const timeout = setTimeout(() => controller.abort(), 90_000);
     try {
       const response = await fetch('/api/evaluate', {
         method: 'POST',
@@ -81,7 +82,7 @@ export async function generateDocuments(
 ): Promise<GeneratedDocuments> {
   return withNetworkRetry(async () => {
     const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 45000);
+    const timeout = setTimeout(() => controller.abort(), 180_000);
     try {
       const response = await fetch('/api/generate', {
         method: 'POST',

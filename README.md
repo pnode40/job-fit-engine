@@ -1,20 +1,22 @@
-<div align="center">
-<img width="1200" height="475" alt="GHBanner" src="https://github.com/user-attachments/assets/0aa67016-6eaf-458a-adb2-6e31a0763ed6" />
-</div>
+# Job Fit Engine
 
-# Run and deploy your AI Studio app
+Scores a job description against your master dossier (skills, seniority, domain), then generates a tailored resume, cover letter, and interview playbook. React + Vite frontend, serverless API routes in `api/` that call Gemini.
 
-This contains everything you need to run your app locally.
+## Run locally
 
-View your app in AI Studio: https://ai.studio/apps/063b1575-bd3c-4e62-a357-5f3134168f43
+Prerequisite: Node 20+.
 
-## Run Locally
+1. `npm install`
+2. `cp .env.example .env` and set `GEMINI_API_KEY`
+3. `npm run dev`
+4. Open http://localhost:3000
 
-**Prerequisites:**  Node.js
+## Deploy
 
+Deploys to Vercel as is (`vercel.json`). Set `GEMINI_API_KEY` (and optionally `GEMINI_MODEL`) in the project's environment variables.
 
-1. Install dependencies:
-   `npm install`
-2. Set the `GEMINI_API_KEY` in [.env.local](.env.local) to your Gemini API key
-3. Run the app:
-   `npm run dev`
+## Scripts
+
+- `npm run dev`: Express server with the API routes plus Vite dev middleware
+- `npm run build`: production build to `dist/`
+- `npm run lint`: TypeScript type check

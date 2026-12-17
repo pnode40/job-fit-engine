@@ -351,7 +351,7 @@ export function EvalDashboard() {
 
       try {
         // Step 1 – Call /api/evaluate
-        const evalRes = await fetch("https://job-fit-engine-six.vercel.app/api/evaluate", {
+        const evalRes = await fetch("/api/evaluate", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ dossier: fixture.resume, jobDescription: fixture.jobDescription }),
@@ -363,7 +363,7 @@ export function EvalDashboard() {
         engineOutput = await evalRes.json();
 
         // Step 2 – LLM-as-Judge call via serverless function
-        const judgeRes = await fetch("https://job-fit-engine-six.vercel.app/api/eval-judge", {
+        const judgeRes = await fetch("/api/eval-judge", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ fixture, engineOutput }),

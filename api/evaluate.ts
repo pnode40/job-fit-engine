@@ -88,7 +88,7 @@ ${jobDescription}
 `;
 
     const response = await ai.models.generateContent({
-      model: "gemini-2.5-pro",
+      model: process.env.GEMINI_MODEL || "gemini-2.5-pro",
       contents: prompt,
       config: {
         temperature: 0,
@@ -177,7 +177,8 @@ ${jobDescription}
     );
 
     // Must-have penalty: 15% per unmet must-have requirement, capped at 40%
-    const mustHaveGapCount = evaluation.mustHaveGapCount ?? 0;
+    const rawGaps = Number(evaluation.mustHaveGapCount);
+    const mustHaveGapCount = Number.isFinite(rawGaps) && rawGaps > 0 ? Math.floor(rawGaps) : 0;
     let matchScore = baseComposite;
     if (mustHaveGapCount > 0) {
       const penalty = Math.min(mustHaveGapCount * 0.15, 0.4);
