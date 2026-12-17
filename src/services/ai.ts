@@ -32,6 +32,10 @@ export interface JobFitEvaluation {
   goodFitReasons: string[];
   badFitReasons: string[];
   recommendation: "STRONG_FIT" | "GOOD_FIT" | "PARTIAL_FIT" | "WEAK_FIT" | "DO_NOT_APPLY";
+  tier?: 1 | 2 | 3 | 4;
+  mustHaveRequirements?: { requirement: string; status: "met" | "partial" | "missing"; evidence: string }[];
+  preferenceConflicts?: string[];
+  aboveRoleLevel?: boolean;
   recommendationReasoning: string;
   keywords: { skill: string; matched: boolean }[];
 }

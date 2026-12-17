@@ -270,7 +270,7 @@ export default function App() {
     if (documents) setActiveStep(4);
   }, [evaluation, documents]);
 
-  const tier = evaluation ? getTier(evaluation.matchScore) : null;
+  const tier = evaluation ? (evaluation.tier ?? getTier(evaluation.matchScore)) : null;
 
   const STEPS = [
     { step: 1, label: "Vault", icon: Shield },

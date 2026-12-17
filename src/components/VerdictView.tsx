@@ -264,6 +264,37 @@ export function VerdictView({
               </motion.div>
             )}
 
+            {/* Must-have requirements, as counted for the penalty */}
+            {evaluation.mustHaveRequirements && evaluation.mustHaveRequirements.length > 0 && (
+              <div className="bg-black/20 rounded-xl border border-white/5 p-3">
+                <h4 className="text-[10px] font-semibold text-zinc-400 uppercase tracking-widest mb-2">Required qualifications</h4>
+                <ul className="space-y-1.5">
+                  {evaluation.mustHaveRequirements.map((r, i) => (
+                    <li key={i} className="text-xs leading-relaxed flex gap-2">
+                      <span className={cn("shrink-0 font-semibold uppercase text-[10px] mt-0.5 w-14",
+                        r.status === "met" ? "text-emerald-400" : r.status === "partial" ? "text-amber-400" : "text-red-400")}>
+                        {r.status}
+                      </span>
+                      <span className="text-zinc-300">{r.requirement}<span className="text-zinc-500"> · {r.evidence}</span></span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+
+            {/* Preference conflicts and overqualification: shown, never scored */}
+            {((evaluation.preferenceConflicts && evaluation.preferenceConflicts.length > 0) || evaluation.aboveRoleLevel) && (
+              <div className="bg-amber-950/20 rounded-xl border border-amber-800/40 p-3">
+                <h4 className="text-[10px] font-semibold text-amber-400 uppercase tracking-widest mb-1.5 flex items-center gap-1.5">
+                  <AlertTriangle className="w-3 h-3" /> Check before applying (not scored)
+                </h4>
+                <ul className="space-y-1 text-xs text-zinc-300 leading-relaxed">
+                  {evaluation.aboveRoleLevel && <li>This role sits below your demonstrated level.</li>}
+                  {(evaluation.preferenceConflicts ?? []).map((c, i) => <li key={i}>{c}</li>)}
+                </ul>
+              </div>
+            )}
+
             {/* Reasoning */}
             <p className="text-xs text-zinc-400 leading-relaxed bg-black/20 rounded-xl p-3 border border-white/5">
               {evaluation.recommendationReasoning}
