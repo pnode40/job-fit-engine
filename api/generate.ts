@@ -8,6 +8,15 @@ const MODEL_CHAIN = [
   ...(process.env.GEMINI_FALLBACK_MODELS || "gemini-2.5-flash,gemini-3.8-flash").split(",").map((m) => m.trim()).filter(Boolean),
 ];
 
+export function stripDashes(text: string): string {
+  return text
+    .replace(/^[ \t]*[—–][ \t]*/gm, "")              // dash opening a line
+    .replace(/[ \t]*—[ \t]*/g, ", ")                 // any em dash
+    .replace(/(\D)[ \t]+–[ \t]+(?=\D)/g, "$1, ")     // spaced en dash between words (keeps 2014–2018)
+    .replace(/,\s*,/g, ",")
+    .replace(/,\s*([.;:!?])/g, "$1");
+}
+
 function isTransientError(error: unknown): boolean {
   return /\b(429|500|503|504)\b|UNAVAILABLE|RESOURCE_EXHAUSTED|high demand|overloaded|timed out|aborted/i.test(String(error));
 }
@@ -133,6 +142,10 @@ FACT FIDELITY RULES (override every style instruction above):
 - If the dossier gives guidance on how to describe the candidate (for example reframes, positioning notes, or claims to avoid), follow it.
 - When unsure whether a phrasing is supported, use the dossier's own wording.
 
+WRITING STYLE (resume, cover letter, playbook):
+- Never use em dashes or en dashes as punctuation. Use commas, periods, or parentheses.
+- Plain causal statements. No rhetorical questions, no exclamation points, no inspirational openers, no humble-bragging.
+
 CRITICAL FORMATTING INSTRUCTIONS FOR RESUME:
 You MUST follow this exact Markdown structure for the entire resume to ensure the PDF renderer works correctly:
 
@@ -234,6 +247,12 @@ ${jobDescription}
       if (typeof documents[field] !== 'string' || !documents[field].trim()) {
         throw new Error(`Invalid generation response: '${field}' missing or empty`);
       }
+    }
+
+    // House style: no em dashes, and no spaced en dashes used as em dashes. The model
+    // ignores this instruction often enough that it is enforced here.
+    for (const field of docFields) {
+      documents[field] = stripDashes(documents[field]);
     }
 
     console.log(JSON.stringify({ event: "request_success", endpoint: "/api/generate", duration_ms: Date.now() - startTime, timestamp: new Date().toISOString() }));
