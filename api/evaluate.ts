@@ -124,6 +124,7 @@ CRITICAL RULES:
 8. MUST-HAVE REQUIREMENTS LIST: List in mustHaveRequirements every requirement the JD explicitly marks as required, mandatory, must-have, or a minimum qualification. Do NOT include anything marked preferred, nice to have, a plus, bonus, or "not required". For each item give a status: "met" (clearly demonstrated in the dossier), "partial" (adjacent experience per Rule 9), or "missing" (not demonstrated, or blocked by Rule 7), and a one-sentence evidence note naming the dossier item or the gap. Do not count them; the system computes the penalty from this list.
 9. TRANSFERABLE SKILLS & ADJACENT EXPERIENCE: When a candidate lacks a specific requirement but has demonstrably adjacent experience, evaluate whether that experience reasonably bridges the gap. For example: K-12 curriculum design is relevant (not equivalent) to corporate instructional design. Quota-carrying B2B sales is relevant (not equivalent) to sales enablement. Score adjacent experience as partial credit — above zero but below what direct experience would receive. The exact score should reflect how strong the transfer logic is for the specific case. However, if the candidate's entire background is in an unrelated field with no demonstrable connection to the target role's core function, this logic does not apply — score based on actual evidence only. Important: Even when a JD explicitly welcomes career pivots or prefers adjacent backgrounds, a candidate making their first move into a new functional role — with no prior job title, formal program, or measurable output in that function — should receive dimensional scores that reflect the actual gap, not the JD's hiring intent. A JD that says it 'prefers' or 'welcomes' pivot candidates is describing hiring intent, not a waiver of the experience gap. Adjacent experience reduces the gap; it does not eliminate it. This rule does NOT apply to items that were explicitly disqualified by Rule 7.
 10. SCORE CAPABILITY ONLY: You are judging whether the candidate is qualified, not whether they want the job. Ignore the candidate's personal preferences and deal breakers (contract vs. permanent, location, relocation, remote or hybrid, travel, pay, benefits, company culture) when scoring and when building mustHaveRequirements and badFitReasons. Likewise, the JD's own logistics are not qualifications, even when the JD lists them under requirements: work location, being local, onsite or in-person days, hybrid or remote terms, travel percentage or "ability to travel", relocation, pay range, contract or W2 status, and benefits. Never put these in mustHaveRequirements. Report every such conflict between the JD and the candidate's stated preferences in preferenceConflicts instead, one short sentence each. Never let them change a score.
+11. PREFERENCE CONFLICTS ARE FOR REAL PROBLEMS ONLY: Check each of the candidate's stated deal breakers and must-haves against the JD. (a) Add an entry only when the JD actually violates one, judged by the candidate's exact rule (for example, hybrid in the candidate's acceptable metro area is NOT a conflict; a salary range whose top reaches the candidate's floor is NOT a conflict). Never add entries that say something matches, aligns with, meets, or is acceptable under the candidate's preferences. (b) Do not report things the JD leaves out; the system checks for missing salary and health insurance itself.
 
 Candidate Dossier:
 ${dossier}
@@ -182,7 +183,7 @@ ${jobDescription}
             preferenceConflicts: {
               type: Type.ARRAY,
               items: { type: Type.STRING },
-              description: "Conflicts between the JD's logistics (location, travel, pay, contract, benefits) and the candidate's stated preferences or deal breakers. Empty if none. Never scored.",
+              description: "Only real violations of the candidate's stated deal breakers or must-haves, judged by the candidate's exact rule. Never list matches, acceptable items, or things the JD leaves out. Empty if none. Never scored.",
             },
             aboveRoleLevel: {
               type: Type.BOOLEAN,
@@ -321,8 +322,25 @@ ${jobDescription}
     }
     const aboveRoleLevel = runs.filter((r) => r.aboveRoleLevel).length * 2 > runs.length;
 
+    // Drop entries that only say something matches or is acceptable, and the model's own
+    // "not stated" guesses; missing salary and health insurance are checked here instead,
+    // in plain text, and only when the dossier says the candidate cares about them.
+    const SAYS_OK = /\b(matches|aligns? with|meets|is acceptable|acceptable under|satisf(y|ies))\b/i;
+    const SAYS_PROBLEM = /\b(conflicts?|below|under|exceeds?|outside|violat|not (remote|permanent|allowed|acceptable)|requires? (on-?site|in-person|relocation|travel))\b/i;
+    const cleaned = preferenceConflicts.filter((c) => !/^\s*not stated/i.test(c) && !(SAYS_OK.test(c) && !SAYS_PROBLEM.test(c)));
+    const jdText = jobDescription.toLowerCase();
+    const dossierText = dossier.toLowerCase();
+    if (/pay floor|salary floor|minimum (base|salary)|\$\s?\d{2,3}k\s*(base|floor)/.test(dossierText)
+        && !/\$\s?\d{2,3}(,\d{3}|k)|\d{2,3},\d{3}\s*(-|to|–)|salary range|pay range|compensation range/.test(jdText)) {
+      cleaned.push("Not stated: salary. Confirm before applying.");
+    }
+    if (/health (benefits|insurance)|medical insurance/.test(dossierText)
+        && !/medical|health (insurance|care|coverage|plan|benefit)|healthcare/.test(jdText)) {
+      cleaned.push("Not stated: health insurance. Confirm before applying.");
+    }
+
     console.log(JSON.stringify({ event: "request_success", endpoint: "/api/evaluate", runs: runs.length, scores: runs.map((r) => r.matchScore), duration_ms: Date.now() - startTime, timestamp: new Date().toISOString() }));
-    return res.status(200).json({ ...chosen, preferenceConflicts, aboveRoleLevel, runScores: runs.map((r) => r.matchScore) });
+    return res.status(200).json({ ...chosen, preferenceConflicts: cleaned, aboveRoleLevel, runScores: runs.map((r) => r.matchScore) });
 
   } catch (error: any) {
     console.error(JSON.stringify({ event: "request_error", endpoint: "/api/evaluate", duration_ms: Date.now() - startTime, error: String(error), timestamp: new Date().toISOString() }));
