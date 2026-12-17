@@ -1,0 +1,227 @@
+import { useEffect, useRef, useState } from "react";
+import { evaluateJobFit, type JobFitEvaluation } from "../services/ai";
+import { Button } from "./ui/button";
+import { Textarea } from "./ui/textarea";
+import { cn } from "../lib/utils";
+import { AlertTriangle, Loader2, Plus, Play, Trash2, RotateCcw, ArrowRight } from "lucide-react";
+
+type Status = "queued" | "running" | "done" | "error";
+
+export interface BatchItem {
+  id: string;
+  title: string;
+  jd: string;
+  status: Status;
+  evaluation?: JobFitEvaluation;
+  error?: string;
+}
+
+const STORAGE_KEY = "jfe_batch";
+const CONCURRENCY = 2;
+
+// LinkedIn copies carry markdown links with very long tracking URLs and UI text.
+// Keep the link text, drop bare URLs and LinkedIn chrome lines.
+export function cleanJobText(raw: string): string {
+  const chrome = /^(apply|save|saved|show all|show match details|tailor my resume|help me stand out|determine your fit and how to stand out|people you can reach out to|get ai-powered advice.*|\*\s*)$/i;
+  return raw
+    .replace(/\[([^\]]*)\]\((https?:\/\/[^)\s]*)\)/g, "$1")
+    .replace(/https?:\/\/\S{60,}/g, "")
+    .split("\n")
+    .map((l) => l.replace(/\s+$/, ""))
+    .filter((l) => !chrome.test(l.trim().replace(/^[*•-]\s+/, "")))
+    .join("\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
+
+function guessTitle(text: string): string {
+  const first = text.split("\n").map((l) => l.trim()).find((l) => l.length > 0) || "Untitled job";
+  return first.replace(/^about the job$/i, "Untitled job").slice(0, 90);
+}
+
+function loadItems(): BatchItem[] {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (!raw) return [];
+    const items = JSON.parse(raw) as BatchItem[];
+    // Anything that was mid-run when the page closed goes back to the queue.
+    return items.map((i) => (i.status === "running" ? { ...i, status: "queued" } : i));
+  } catch {
+    return [];
+  }
+}
+
+const VERDICT: Record<string, { label: string; cls: string }> = {
+  STRONG_FIT: { label: "Strong", cls: "bg-emerald-500/15 text-emerald-300 border-emerald-500/30" },
+  GOOD_FIT: { label: "Good", cls: "bg-blue-500/15 text-blue-300 border-blue-500/30" },
+  PARTIAL_FIT: { label: "Partial", cls: "bg-amber-500/15 text-amber-300 border-amber-500/30" },
+  WEAK_FIT: { label: "Weak", cls: "bg-zinc-500/15 text-zinc-400 border-zinc-500/30" },
+  DO_NOT_APPLY: { label: "Skip", cls: "bg-red-500/15 text-red-300 border-red-500/30" },
+};
+
+interface BatchViewProps {
+  dossierContent: string;
+  onOpen: (jobDescription: string, evaluation: JobFitEvaluation) => void;
+  onBack: () => void;
+}
+
+export function BatchView({ dossierContent, onOpen, onBack }: BatchViewProps) {
+  const [items, setItems] = useState<BatchItem[]>(loadItems);
+  const [draft, setDraft] = useState("");
+  const [running, setRunning] = useState(false);
+  const itemsRef = useRef(items);
+  itemsRef.current = items;
+
+  useEffect(() => {
+    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(items)); } catch { /* storage full or unavailable */ }
+  }, [items]);
+
+  const update = (id: string, patch: Partial<BatchItem>) =>
+    setItems((prev) => prev.map((i) => (i.id === id ? { ...i, ...patch } : i)));
+
+  const addDraft = () => {
+    const jd = cleanJobText(draft);
+    if (jd.length < 100) return;
+    setItems((prev) => [...prev, { id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`, title: guessTitle(jd), jd, status: "queued" }]);
+    setDraft("");
+  };
+
+  const runQueue = async () => {
+    if (running || !dossierContent) return;
+    setRunning(true);
+    const worker = async () => {
+      for (;;) {
+        const next = itemsRef.current.find((i) => i.status === "queued");
+        if (!next) return;
+        // Claim it synchronously so the other worker skips it.
+        itemsRef.current = itemsRef.current.map((i) => (i.id === next.id ? { ...i, status: "running" } : i));
+        update(next.id, { status: "running", error: undefined });
+        try {
+          const evaluation = await evaluateJobFit(dossierContent, next.jd);
+          update(next.id, { status: "done", evaluation });
+        } catch (e) {
+          update(next.id, { status: "error", error: e instanceof Error ? e.message : String(e) });
+        }
+      }
+    };
+    await Promise.all(Array.from({ length: CONCURRENCY }, worker));
+    setRunning(false);
+  };
+
+  const queued = items.filter((i) => i.status === "queued").length;
+  const done = items.filter((i) => i.status === "done");
+  const ranked = [...items].sort((a, b) => {
+    const order = (i: BatchItem) => (i.status === "done" ? 0 : i.status === "running" ? 1 : i.status === "queued" ? 2 : 3);
+    if (order(a) !== order(b)) return order(a) - order(b);
+    return (b.evaluation?.matchScore ?? 0) - (a.evaluation?.matchScore ?? 0);
+  });
+
+  return (
+    <div className="space-y-6">
+      <div>
+        <h2 className="text-3xl font-extrabold text-white tracking-tight">Batch Fit Check</h2>
+        <p className="text-zinc-400 mt-2 text-lg">
+          Paste one job at a time and add it to the list. Score them all at once, then open the best ones.
+        </p>
+      </div>
+
+      <div className="bg-zinc-900/40 border border-zinc-800/50 rounded-2xl p-6 space-y-3">
+        <Textarea
+          placeholder="Paste a full job posting (LinkedIn copy is fine; links and buttons are stripped)..."
+          className="min-h-[160px] bg-zinc-950/80 border-0 ring-1 ring-zinc-800 text-zinc-300 text-sm p-4"
+          value={draft}
+          onChange={(e) => setDraft(e.target.value)}
+        />
+        <div className="flex flex-wrap gap-3 justify-between items-center">
+          <Button variant="ghost" onClick={onBack} className="text-zinc-400 hover:text-white">Single job mode</Button>
+          <div className="flex gap-3">
+            <Button variant="outline" onClick={addDraft} disabled={cleanJobText(draft).length < 100}>
+              <Plus className="w-4 h-4 mr-1" /> Add to list
+            </Button>
+            <Button
+              onClick={runQueue}
+              disabled={running || queued === 0 || !dossierContent}
+              className="bg-blue-600 hover:bg-blue-500 text-white"
+            >
+              {running ? <Loader2 className="w-4 h-4 mr-1 animate-spin" /> : <Play className="w-4 h-4 mr-1" />}
+              {running ? "Scoring..." : `Score ${queued} job${queued === 1 ? "" : "s"}`}
+            </Button>
+          </div>
+        </div>
+        {!dossierContent && <p className="text-xs text-amber-400">Add your dossier in the Vault first.</p>}
+      </div>
+
+      {items.length > 0 && (
+        <div className="bg-zinc-900/40 border border-zinc-800/50 rounded-2xl divide-y divide-zinc-800/60">
+          <div className="flex justify-between items-center px-4 py-3 text-xs text-zinc-500">
+            <span>{items.length} job{items.length === 1 ? "" : "s"} · {done.length} scored · ranked by score</span>
+            <button
+              className="hover:text-red-400 disabled:opacity-40"
+              disabled={running}
+              onClick={() => setItems([])}
+            >
+              Clear all
+            </button>
+          </div>
+          {ranked.map((item) => {
+            const ev = item.evaluation;
+            const v = ev ? VERDICT[ev.recommendation] : undefined;
+            const warnings = (ev?.preferenceConflicts?.length ?? 0) + (ev?.aboveRoleLevel ? 1 : 0);
+            return (
+              <div key={item.id} className="px-4 py-3 flex items-center gap-3">
+                <div className="w-14 text-center shrink-0">
+                  {item.status === "done" && ev && <span className="text-2xl font-bold text-white">{ev.matchScore}</span>}
+                  {item.status === "running" && <Loader2 className="w-5 h-5 mx-auto animate-spin text-blue-400" />}
+                  {item.status === "queued" && <span className="text-xs text-zinc-600">queued</span>}
+                  {item.status === "error" && <span className="text-xs text-red-400">failed</span>}
+                </div>
+                <div className="flex-1 min-w-0">
+                  <input
+                    className="w-full bg-transparent text-sm text-zinc-200 font-medium outline-none focus:text-white truncate"
+                    value={item.title}
+                    onChange={(e) => update(item.id, { title: e.target.value })}
+                    aria-label="Job title"
+                  />
+                  <div className="flex flex-wrap items-center gap-2 mt-1">
+                    {v && <span className={cn("text-[10px] px-2 py-0.5 rounded-full border font-semibold", v.cls)}>{v.label}</span>}
+                    {ev?.runScores && ev.runScores.length > 1 && (
+                      <span className="text-[10px] font-mono text-zinc-600">{ev.runScores.join(" / ")}</span>
+                    )}
+                    {warnings > 0 && (
+                      <span className="text-[10px] text-amber-400 flex items-center gap-1" title={ev?.preferenceConflicts?.join("\n")}>
+                        <AlertTriangle className="w-3 h-3" /> {warnings} warning{warnings === 1 ? "" : "s"}
+                      </span>
+                    )}
+                    {item.status === "error" && <span className="text-[10px] text-red-400 truncate">{item.error}</span>}
+                  </div>
+                </div>
+                <div className="flex items-center gap-1 shrink-0">
+                  {item.status === "done" && ev && (
+                    <Button size="sm" variant="ghost" className="text-blue-300 hover:text-white" onClick={() => onOpen(item.jd, ev)}>
+                      Open <ArrowRight className="w-3 h-3 ml-1" />
+                    </Button>
+                  )}
+                  {item.status === "error" && (
+                    <Button size="sm" variant="ghost" className="text-zinc-400" disabled={running} onClick={() => update(item.id, { status: "queued" })}>
+                      <RotateCcw className="w-3 h-3" />
+                    </Button>
+                  )}
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    className="text-zinc-600 hover:text-red-400"
+                    disabled={item.status === "running"}
+                    onClick={() => setItems((prev) => prev.filter((i) => i.id !== item.id))}
+                    aria-label="Remove"
+                  >
+                    <Trash2 className="w-3 h-3" />
+                  </Button>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}

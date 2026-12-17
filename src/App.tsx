@@ -21,6 +21,7 @@ import { cn } from "./lib/utils";
 import { motion, AnimatePresence } from "framer-motion";
 import { IngestionView, GENERATION_PHASES } from "./components/IngestionView";
 import { VerdictView } from "./components/VerdictView";
+import { BatchView } from "./components/BatchView";
 import { AssetFactory } from "./components/AssetFactory";
 import { useToast } from "./components/Toast";
 // pdfjs-dist and mammoth are lazy-loaded only when needed (see handleFileUpload).
@@ -60,6 +61,7 @@ export default function App() {
   const [jobDescription, setJobDescription] = useState("");
   const [activeStep, setActiveStep] = useState(1);
   const [activeTab, setActiveTab] = useState("resume");
+  const [batchMode, setBatchMode] = useState(() => safeGetItem("jfe_batch_mode") === "1");
 
   const [isEvaluating, setIsEvaluating] = useState(false);
   const [evaluation, setEvaluation] = useState<JobFitEvaluation | null>(null);
@@ -249,6 +251,19 @@ export default function App() {
     }
   };
 
+  const toggleBatchMode = (on: boolean) => {
+    setBatchMode(on);
+    safeSetItem("jfe_batch_mode", on ? "1" : "0");
+  };
+
+  const handleOpenFromBatch = (jd: string, result: JobFitEvaluation) => {
+    setJobDescription(jd);
+    setEvaluation(result);
+    setDocuments(null);
+    setPitchMode(false);
+    setActiveStep(3);
+  };
+
   const handleNewApplication = () => {
     setJobDescription("");
     setEvaluation(null);
@@ -261,7 +276,7 @@ export default function App() {
   const unlockedStep = () => {
     if (documents) return 4;
     if (evaluation) return 3;
-    if (jobDescription.trim().length > 50 && dossierContent.trim().length > 50) return 2;
+    if (dossierContent.trim().length > 50) return 2;
     return 1;
   };
 
@@ -485,7 +500,23 @@ export default function App() {
             )}
 
             {/* STEP 2: Target — or Ingestion loading */}
-            {activeStep === 2 && !isEvaluating && (
+            {activeStep === 2 && !isEvaluating && batchMode && (
+              <motion.div
+                key="step2-batch"
+                initial={{ opacity: 0, x: 20 }}
+                animate={{ opacity: 1, x: 0 }}
+                exit={{ opacity: 0, x: -20 }}
+                transition={{ duration: 0.3 }}
+              >
+                <BatchView
+                  dossierContent={dossierContent}
+                  onOpen={handleOpenFromBatch}
+                  onBack={() => toggleBatchMode(false)}
+                />
+              </motion.div>
+            )}
+
+            {activeStep === 2 && !isEvaluating && !batchMode && (
               <motion.div
                 key="step2"
                 initial={{ opacity: 0, x: 20 }}
@@ -521,13 +552,22 @@ export default function App() {
                   </div>
 
                   <div className="flex flex-col sm:flex-row gap-3 pt-4 items-center justify-between">
-                    <Button
-                      variant="ghost"
-                      onClick={() => setActiveStep(1)}
-                      className="text-zinc-400 hover:text-white"
-                    >
-                      Back to Dossier
-                    </Button>
+                    <div className="flex gap-1">
+                      <Button
+                        variant="ghost"
+                        onClick={() => setActiveStep(1)}
+                        className="text-zinc-400 hover:text-white"
+                      >
+                        Back to Dossier
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        onClick={() => toggleBatchMode(true)}
+                        className="text-blue-300 hover:text-white"
+                      >
+                        Batch mode
+                      </Button>
+                    </div>
                     <Button
                       size="lg"
                       onClick={handleEvaluate}
