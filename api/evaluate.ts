@@ -9,21 +9,40 @@ const MODEL_CHAIN = [
 ];
 
 function isTransientError(error: unknown): boolean {
-  return /\b(429|500|503|504)\b|UNAVAILABLE|RESOURCE_EXHAUSTED|high demand|overloaded/i.test(String(error));
+  return /\b(429|500|503|504)\b|UNAVAILABLE|RESOURCE_EXHAUSTED|high demand|overloaded|timed out|aborted/i.test(String(error));
 }
 
-async function generateWithFallback<T>(call: (model: string) => Promise<T>): Promise<T> {
+// Give each model at most 20s, and the whole chain 50s (functions are capped at 60s).
+// A stalled model is aborted and the next one is tried.
+const PER_MODEL_TIMEOUT_MS = 20_000;
+const TOTAL_BUDGET_MS = 50_000;
+
+async function generateWithFallback<T>(call: (model: string, signal: AbortSignal) => Promise<T>): Promise<T> {
+  const deadline = Date.now() + TOTAL_BUDGET_MS;
   let lastError: unknown;
   for (const model of MODEL_CHAIN) {
+    const remaining = deadline - Date.now();
+    if (remaining < 3_000) break;
+    const timeoutMs = Math.min(PER_MODEL_TIMEOUT_MS, remaining);
+    const controller = new AbortController();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const timeout = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => {
+        controller.abort();
+        reject(new Error(`Model ${model} timed out after ${timeoutMs}ms`));
+      }, timeoutMs);
+    });
     try {
-      return await call(model);
+      return await Promise.race([call(model, controller.signal), timeout]);
     } catch (error) {
       lastError = error;
       if (!isTransientError(error)) throw error;
       console.warn(JSON.stringify({ event: "model_fallback", model, error: String(error).slice(0, 200) }));
+    } finally {
+      clearTimeout(timer);
     }
   }
-  throw lastError;
+  throw lastError ?? new Error("All models failed or timed out");
 }
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
@@ -112,10 +131,11 @@ Job Description:
 ${jobDescription}
 `;
 
-    const response = await generateWithFallback((model) => ai.models.generateContent({
+    const response = await generateWithFallback((model, signal) => ai.models.generateContent({
       model,
       contents: prompt,
       config: {
+        abortSignal: signal,
         temperature: 0,
         responseMimeType: "application/json",
         responseSchema: {
