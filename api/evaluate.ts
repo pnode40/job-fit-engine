@@ -132,6 +132,7 @@ Job Description:
 ${jobDescription}
 `;
 
+    const runOnce = async () => {
     const response = await generateWithFallback((model, signal) => ai.models.generateContent({
       model,
       contents: prompt,
@@ -221,8 +222,8 @@ ${jobDescription}
     try {
       evaluation = JSON.parse(text);
     } catch (parseError) {
-      console.error("Failed to parse AI response:", parseError, "Raw text:", text);
-      return res.status(502).json({ error: 'AI returned an invalid response. Please try again.' });
+      console.error("Failed to parse AI response:", parseError, "Raw text:", text.slice(0, 500));
+      throw new Error("AI returned invalid JSON");
     }
 
     // Validate required numeric fields are present and in range
@@ -278,8 +279,42 @@ ${jobDescription}
     ];
     const aboveRoleLevel = evaluation.aboveRoleLevel === true;
 
-    console.log(JSON.stringify({ event: "request_success", endpoint: "/api/evaluate", duration_ms: Date.now() - startTime, timestamp: new Date().toISOString() }));
-    return res.status(200).json({ ...evaluation, matchScore, recommendation, tier, baseComposite, penaltyPoints, mustHaveGapCount, mustHaveRequirements, preferenceConflicts, aboveRoleLevel });
+    return { ...evaluation, matchScore, recommendation, tier, baseComposite, penaltyPoints, mustHaveGapCount, mustHaveRequirements, preferenceConflicts, aboveRoleLevel };
+    };
+
+    // Triple check: the model's scores drift run to run, so evaluate 3 times in
+    // parallel and report the run with the middle score (with 2 successes, the lower).
+    const settled = await Promise.allSettled([runOnce(), runOnce(), runOnce()]);
+    const runs = settled
+      .filter((r): r is PromiseFulfilledResult<Awaited<ReturnType<typeof runOnce>>> => r.status === 'fulfilled')
+      .map((r) => r.value)
+      .sort((x, y) => x.matchScore - y.matchScore);
+    if (runs.length === 0) {
+      throw (settled[0] as PromiseRejectedResult).reason;
+    }
+    const chosen = runs.length === 3 ? runs[1] : runs[0];
+
+    // Warnings vary between runs too: add any warning from another run that
+    // raises a topic the chosen run missed (pay, term/contract, location, travel, benefits).
+    const TOPICS: RegExp[] = [/salary|pay|compensation|\$\d/i, /contract|\bterm\b|fixed-term|staffing|agency|permanent|temporary/i,
+      /location|hybrid|on-?site|in-person|relocat|based in|east coast|region/i, /travel/i, /benefit|insurance/i];
+    const topicsOf = (c: string) => TOPICS.map((t, i) => (t.test(c) ? i : -1)).filter((i) => i >= 0);
+    const covered = new Set(chosen.preferenceConflicts.flatMap(topicsOf));
+    const preferenceConflicts = [...chosen.preferenceConflicts];
+    for (const run of runs) {
+      if (run === chosen) continue;
+      for (const c of run.preferenceConflicts) {
+        const t = topicsOf(c);
+        if (t.length > 0 && t.some((i) => !covered.has(i))) {
+          preferenceConflicts.push(c);
+          t.forEach((i) => covered.add(i));
+        }
+      }
+    }
+    const aboveRoleLevel = runs.filter((r) => r.aboveRoleLevel).length * 2 > runs.length;
+
+    console.log(JSON.stringify({ event: "request_success", endpoint: "/api/evaluate", runs: runs.length, scores: runs.map((r) => r.matchScore), duration_ms: Date.now() - startTime, timestamp: new Date().toISOString() }));
+    return res.status(200).json({ ...chosen, preferenceConflicts, aboveRoleLevel, runScores: runs.map((r) => r.matchScore) });
 
   } catch (error: any) {
     console.error(JSON.stringify({ event: "request_error", endpoint: "/api/evaluate", duration_ms: Date.now() - startTime, error: String(error), timestamp: new Date().toISOString() }));

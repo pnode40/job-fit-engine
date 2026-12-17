@@ -264,6 +264,13 @@ export function VerdictView({
               </motion.div>
             )}
 
+            {/* Triple check: scores from each run; the middle one is shown */}
+            {evaluation.runScores && evaluation.runScores.length > 1 && (
+              <p className="text-[11px] font-mono text-zinc-500 px-1">
+                Checked {evaluation.runScores.length} times: {evaluation.runScores.join(" / ")}. Showing the {evaluation.runScores.length === 3 ? "middle" : "lower"} result.
+              </p>
+            )}
+
             {/* Must-have requirements, as counted for the penalty */}
             {evaluation.mustHaveRequirements && evaluation.mustHaveRequirements.length > 0 && (
               <div className="bg-black/20 rounded-xl border border-white/5 p-3">

@@ -36,6 +36,7 @@ export interface JobFitEvaluation {
   mustHaveRequirements?: { requirement: string; status: "met" | "partial" | "missing"; evidence: string }[];
   preferenceConflicts?: string[];
   aboveRoleLevel?: boolean;
+  runScores?: number[];
   recommendationReasoning: string;
   keywords: { skill: string; matched: boolean }[];
 }
