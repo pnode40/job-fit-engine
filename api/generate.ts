@@ -125,6 +125,14 @@ STRATEGIC ALIGNMENT INSTRUCTIONS:
 - Aggressively extract and feature specific metrics from the dossier (e.g., percentages, dollar amounts, team sizes, adoption metrics). Never leave a metric on the table if it proves a claim.
 - DO NOT fabricate numbers or companies. If exact numbers are missing from the dossier, use concrete directional language based strictly on the provided text.
 
+FACT FIDELITY RULES (override every style instruction above):
+- Copy every metric exactly as the dossier states it, including what it measures. Keep its subject, denominator, and qualifiers ("about", "average", "first-wave", "within 5 weeks"). Example: if the dossier says "about half of all skill use came from employee-built skills", do NOT write "half of skills were built by employees"; those are different claims.
+- Never round, combine, or re-attribute numbers, and never move a number from one role, team, or time period to another.
+- Never upgrade a verb beyond the dossier. Managing spend or evaluating platforms is not "administering"; specifying or governing what engineers built is not "building" or "engineering" it; coaching colleagues is not "managing a team". Mirror the JD's wording only for activities the dossier actually shows.
+- The JD's duties are not evidence. Before claiming any JD duty (for example "administer enterprise accounts", "manage workspace settings and connectors", "create video content"), find the dossier line that shows the candidate doing it. If there is none, do not claim it in the resume or cover letter, even in softened form; describe the nearest thing the dossier does show in the dossier's own words (for example "govern AI spend, access, and policy"), and list the gap in the Interview Playbook with a pivot.
+- If the dossier gives guidance on how to describe the candidate (for example reframes, positioning notes, or claims to avoid), follow it.
+- When unsure whether a phrasing is supported, use the dossier's own wording.
+
 CRITICAL FORMATTING INSTRUCTIONS FOR RESUME:
 You MUST follow this exact Markdown structure for the entire resume to ensure the PDF renderer works correctly:
 
