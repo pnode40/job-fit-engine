@@ -1,23 +1,22 @@
 import { VercelRequest, VercelResponse } from '@vercel/node';
 import { GoogleGenAI, Type } from "@google/genai";
+import { ClassifiedError, bestFailure, classifyError } from "./_errors.js";
 
 // Models to try in order. If Google reports a model as overloaded or rate-limited,
 // fall through to the next one instead of failing the request.
+// Set GEMINI_MODEL and (optionally) GEMINI_FALLBACK_MODELS in Vercel. There is no built-in
+// backup list: names baked in here went stale (one was retired, one was too slow).
 const MODEL_CHAIN = [
   process.env.GEMINI_MODEL || "gemini-3.5-flash-lite",
-  ...(process.env.GEMINI_FALLBACK_MODELS || "gemini-2.5-flash,gemini-3.8-flash").split(",").map((m) => m.trim()).filter(Boolean),
+  ...(process.env.GEMINI_FALLBACK_MODELS || "").split(",").map((m) => m.trim()).filter(Boolean),
 ];
-
-function isTransientError(error: unknown): boolean {
-  return /\b(429|500|503|504)\b|UNAVAILABLE|RESOURCE_EXHAUSTED|high demand|overloaded|timed out|aborted/i.test(String(error));
-}
 
 // Give each model at most 20s, and the whole chain 50s (functions are capped at 60s).
 // A stalled model is aborted and the next one is tried.
 const PER_MODEL_TIMEOUT_MS = 20_000;
 const TOTAL_BUDGET_MS = 50_000;
 
-async function generateWithFallback<T>(call: (model: string, signal: AbortSignal) => Promise<T>): Promise<T> {
+async function generateWithFallback<T>(call: (model: string, signal: AbortSignal) => Promise<T>): Promise<{ value: T; model: string }> {
   const deadline = Date.now() + TOTAL_BUDGET_MS;
   let lastError: unknown;
   for (const model of MODEL_CHAIN) {
@@ -33,11 +32,12 @@ async function generateWithFallback<T>(call: (model: string, signal: AbortSignal
       }, timeoutMs);
     });
     try {
-      return await Promise.race([call(model, controller.signal), timeout]);
+      return { value: await Promise.race([call(model, controller.signal), timeout]), model };
     } catch (error) {
       lastError = error;
-      if (!isTransientError(error)) throw error;
-      console.warn(JSON.stringify({ event: "model_fallback", model, error: String(error).slice(0, 200) }));
+      const failure = classifyError(error);
+      if (!failure.transient) throw error;
+      console.warn(JSON.stringify({ event: "model_fallback", model, reason: failure.reason, error: String(error).slice(0, 200) }));
     } finally {
       clearTimeout(timer);
     }
@@ -82,7 +82,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   console.log(JSON.stringify({ event: "request_start", endpoint: "/api/evaluate", timestamp: new Date().toISOString() }));
 
   try {
-    const { dossier, jobDescription } = req.body || {};
+    const { dossier, jobDescription, runs: runsWanted } = req.body || {};
+    // 1 run for a quick screen, 3 runs (the default) for the full check.
+    const runCount = runsWanted === 1 ? 1 : 3;
     const apiKey = process.env.GEMINI_API_KEY;
 
     if (!apiKey) {
@@ -134,7 +136,7 @@ ${jobDescription}
 `;
 
     const runOnce = async () => {
-    const response = await generateWithFallback((model, signal) => ai.models.generateContent({
+    const { value: response, model: usedModel } = await generateWithFallback((model, signal) => ai.models.generateContent({
       model,
       contents: prompt,
       config: {
@@ -288,18 +290,20 @@ ${jobDescription}
     ];
     const aboveRoleLevel = evaluation.aboveRoleLevel === true;
 
-    return { ...evaluation, matchScore, recommendation, tier, baseComposite, penaltyPoints, mustHaveGapCount, mustHaveRequirements, preferenceConflicts, aboveRoleLevel };
+    return { ...evaluation, matchScore, recommendation, tier, baseComposite, penaltyPoints, mustHaveGapCount, mustHaveRequirements, preferenceConflicts, aboveRoleLevel, model: usedModel };
     };
 
     // Triple check: the model's scores drift run to run, so evaluate 3 times in
     // parallel and report the run with the middle score (with 2 successes, the lower).
-    const settled = await Promise.allSettled([runOnce(), runOnce(), runOnce()]);
+    // A quick screen (runs: 1) uses a single run.
+    const settled = await Promise.allSettled(Array.from({ length: runCount }, () => runOnce()));
     const runs = settled
       .filter((r): r is PromiseFulfilledResult<Awaited<ReturnType<typeof runOnce>>> => r.status === 'fulfilled')
       .map((r) => r.value)
       .sort((x, y) => x.matchScore - y.matchScore);
     if (runs.length === 0) {
-      throw (settled[0] as PromiseRejectedResult).reason;
+      const rejected = settled.filter((r): r is PromiseRejectedResult => r.status === 'rejected').map((r) => r.reason);
+      throw new ClassifiedError(bestFailure(rejected));
     }
     const chosen = runs.length === 3 ? runs[1] : runs[0];
 
@@ -339,11 +343,12 @@ ${jobDescription}
       cleaned.push("Not stated: health insurance. Confirm before applying.");
     }
 
-    console.log(JSON.stringify({ event: "request_success", endpoint: "/api/evaluate", runs: runs.length, scores: runs.map((r) => r.matchScore), duration_ms: Date.now() - startTime, timestamp: new Date().toISOString() }));
+    console.log(JSON.stringify({ event: "request_success", endpoint: "/api/evaluate", runs: runs.length, models: runs.map((r) => r.model), scores: runs.map((r) => r.matchScore), duration_ms: Date.now() - startTime, timestamp: new Date().toISOString() }));
     return res.status(200).json({ ...chosen, preferenceConflicts: cleaned, aboveRoleLevel, runScores: runs.map((r) => r.matchScore) });
 
   } catch (error: any) {
-    console.error(JSON.stringify({ event: "request_error", endpoint: "/api/evaluate", duration_ms: Date.now() - startTime, error: String(error), timestamp: new Date().toISOString() }));
-    return res.status(500).json({ error: 'Evaluation failed. Please try again.' });
+    const failure = error instanceof ClassifiedError ? error.failure : classifyError(error);
+    console.error(JSON.stringify({ event: "request_error", endpoint: "/api/evaluate", reason: failure.reason, duration_ms: Date.now() - startTime, error: String(error).slice(0, 600), timestamp: new Date().toISOString() }));
+    return res.status(failure.status).json({ error: failure.message, reason: failure.reason });
   }
 }
