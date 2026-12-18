@@ -20,6 +20,18 @@ async function withNetworkRetry<T>(fn: () => Promise<T>, maxRetries = 2): Promis
   throw lastError;
 }
 
+// An error that carries the server's reason code (credits, spend_cap, key, bad_model, ...).
+export class EvalError extends Error {
+  reason?: string;
+  constructor(message: string, reason?: string) {
+    super(message);
+    this.reason = reason;
+  }
+}
+
+// Reasons where trying the next job will fail the same way.
+export const FATAL_REASONS = ["credits", "spend_cap", "key", "bad_model"];
+
 export interface JobFitEvaluation {
   jobTitle?: string;
   company?: string;
@@ -39,6 +51,7 @@ export interface JobFitEvaluation {
   preferenceConflicts?: string[];
   aboveRoleLevel?: boolean;
   runScores?: number[];
+  model?: string;
   recommendationReasoning: string;
   keywords: { skill: string; matched: boolean }[];
 }
@@ -51,7 +64,8 @@ export interface GeneratedDocuments {
 
 export async function evaluateJobFit(
   dossier: string,
-  jobDescription: string
+  jobDescription: string,
+  runs: 1 | 3 = 3
 ): Promise<JobFitEvaluation> {
   return withNetworkRetry(async () => {
     const controller = new AbortController();
@@ -62,19 +76,19 @@ export async function evaluateJobFit(
         headers: {
           'Content-Type': 'application/json',
         },
-        body: JSON.stringify({ dossier, jobDescription }),
+        body: JSON.stringify({ dossier, jobDescription, runs }),
         signal: controller.signal,
       });
 
       if (!response.ok) {
         const errorData = await response.json().catch(() => ({}));
-        throw new Error(errorData.error || `Failed to evaluate job fit (${response.status}: ${response.statusText})`);
+        throw new EvalError(errorData.error || `Failed to evaluate job fit (${response.status}: ${response.statusText})`, errorData.reason);
       }
 
       return response.json();
     } catch (error) {
       if (error instanceof DOMException && error.name === 'AbortError') {
-        throw new Error('Request timed out. Please try again.');
+        throw new EvalError('Request timed out. Please try again.', 'timeout');
       }
       throw error;
     } finally {

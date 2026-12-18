@@ -1,11 +1,12 @@
 import { VercelRequest, VercelResponse } from '@vercel/node';
 import { GoogleGenAI, Type } from "@google/genai";
+import { classifyError } from "./_errors.js";
 
 // Models to try in order. If Google reports a model as overloaded or rate-limited,
 // fall through to the next one instead of failing the request.
 const MODEL_CHAIN = [
   process.env.GEMINI_MODEL || "gemini-3.5-flash-lite",
-  ...(process.env.GEMINI_FALLBACK_MODELS || "gemini-2.5-flash,gemini-3.8-flash").split(",").map((m) => m.trim()).filter(Boolean),
+  ...(process.env.GEMINI_FALLBACK_MODELS || "").split(",").map((m) => m.trim()).filter(Boolean),
 ];
 
 export function stripDashes(text: string): string {
@@ -15,10 +16,6 @@ export function stripDashes(text: string): string {
     .replace(/(\D)[ \t]+–[ \t]+(?=\D)/g, "$1, ")     // spaced en dash between words (keeps 2014–2018)
     .replace(/,\s*,/g, ",")
     .replace(/,\s*([.;:!?])/g, "$1");
-}
-
-function isTransientError(error: unknown): boolean {
-  return /\b(429|500|503|504)\b|UNAVAILABLE|RESOURCE_EXHAUSTED|high demand|overloaded|timed out|aborted/i.test(String(error));
 }
 
 // Give each model at most 20s, and the whole chain 50s (functions are capped at 60s).
@@ -45,8 +42,9 @@ async function generateWithFallback<T>(call: (model: string, signal: AbortSignal
       return await Promise.race([call(model, controller.signal), timeout]);
     } catch (error) {
       lastError = error;
-      if (!isTransientError(error)) throw error;
-      console.warn(JSON.stringify({ event: "model_fallback", model, error: String(error).slice(0, 200) }));
+      const failure = classifyError(error);
+      if (!failure.transient) throw error;
+      console.warn(JSON.stringify({ event: "model_fallback", model, reason: failure.reason, error: String(error).slice(0, 200) }));
     } finally {
       clearTimeout(timer);
     }
@@ -259,7 +257,8 @@ ${jobDescription}
     return res.status(200).json(documents);
 
   } catch (error: any) {
-    console.error(JSON.stringify({ event: "request_error", endpoint: "/api/generate", duration_ms: Date.now() - startTime, error: String(error), timestamp: new Date().toISOString() }));
-    return res.status(500).json({ error: 'Document generation failed. Please try again.' });
+    const failure = classifyError(error);
+    console.error(JSON.stringify({ event: "request_error", endpoint: "/api/generate", reason: failure.reason, duration_ms: Date.now() - startTime, error: String(error).slice(0, 600), timestamp: new Date().toISOString() }));
+    return res.status(failure.status).json({ error: failure.reason === "other" ? 'Document generation failed. Please try again.' : failure.message, reason: failure.reason });
   }
 }
