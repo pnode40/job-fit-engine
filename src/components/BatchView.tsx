@@ -3,7 +3,8 @@ import { evaluateJobFit, type JobFitEvaluation, type GeneratedDocuments } from "
 import { Button } from "./ui/button";
 import { Textarea } from "./ui/textarea";
 import { cn } from "../lib/utils";
-import { AlertTriangle, Loader2, Plus, Play, Trash2, RotateCcw, ArrowRight } from "lucide-react";
+import { AlertTriangle, ExternalLink, Loader2, Plus, Play, Trash2, RotateCcw, ArrowRight, Upload } from "lucide-react";
+import { parseImportFile, buildJobText, rowTitle } from "../lib/importJobs";
 
 type Status = "queued" | "running" | "done" | "error";
 
@@ -11,6 +12,7 @@ export interface BatchItem {
   id: string;
   title: string;
   titleEdited?: boolean;
+  url?: string; // link to the original posting (imported jobs)
   seen?: boolean;
   documents?: GeneratedDocuments;
   jd: string;
@@ -81,6 +83,8 @@ export function BatchView({ dossierContent, onOpen, onBack }: BatchViewProps) {
   const [items, setItems] = useState<BatchItem[]>(loadItems);
   const [draft, setDraft] = useState("");
   const [running, setRunning] = useState(false);
+  const [importNote, setImportNote] = useState<{ ok: boolean; text: string } | null>(null);
+  const fileInput = useRef<HTMLInputElement>(null);
   const itemsRef = useRef(items);
   itemsRef.current = items;
 
@@ -115,6 +119,33 @@ export function BatchView({ dossierContent, onOpen, onBack }: BatchViewProps) {
     if (jd.length < 100) return;
     setItems((prev) => [...prev, { id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`, title: guessTitle(jd), jd, status: "queued" }]);
     setDraft("");
+  };
+
+  // Load a file made by career-ops. Each job becomes a queued row that keeps its posting link.
+  const importFile = async (file: File) => {
+    try {
+      const { jobs, skippedInvalid } = parseImportFile(await file.text());
+      const have = new Set(itemsRef.current.map((i) => i.url).filter(Boolean));
+      const fresh = jobs.filter((j) => !have.has(j.url) && have.add(j.url));
+      const stamp = Date.now();
+      setItems((prev) => [
+        ...prev,
+        ...fresh.map((j, n) => ({
+          id: `${stamp}-${n}-${Math.random().toString(36).slice(2, 7)}`,
+          title: rowTitle(j),
+          url: j.url,
+          jd: buildJobText(j),
+          status: "queued" as Status,
+        })),
+      ]);
+      const dupes = jobs.length - fresh.length;
+      const parts = [`Added ${fresh.length} job${fresh.length === 1 ? "" : "s"}`];
+      if (dupes) parts.push(`${dupes} already in your list`);
+      if (skippedInvalid) parts.push(`${skippedInvalid} skipped (incomplete)`);
+      setImportNote({ ok: true, text: parts.join(", ") + "." });
+    } catch (e) {
+      setImportNote({ ok: false, text: e instanceof Error ? e.message : String(e) });
+    }
   };
 
   const runQueue = async () => {
@@ -166,7 +197,24 @@ export function BatchView({ dossierContent, onOpen, onBack }: BatchViewProps) {
           onChange={(e) => setDraft(e.target.value)}
         />
         <div className="flex flex-wrap gap-3 justify-between items-center">
-          <Button variant="ghost" onClick={onBack} className="text-zinc-400 hover:text-white">Single job mode</Button>
+          <div className="flex gap-1">
+            <Button variant="ghost" onClick={onBack} className="text-zinc-400 hover:text-white">Single job mode</Button>
+            <Button variant="ghost" onClick={() => fileInput.current?.click()} className="text-zinc-400 hover:text-white">
+              <Upload className="w-4 h-4 mr-1" /> Import jobs
+            </Button>
+            <input
+              ref={fileInput}
+              type="file"
+              accept=".json,application/json"
+              className="hidden"
+              aria-label="Import jobs file"
+              onChange={(e) => {
+                const f = e.target.files?.[0];
+                e.target.value = "";
+                if (f) importFile(f);
+              }}
+            />
+          </div>
           <div className="flex gap-3">
             <Button variant="outline" onClick={addDraft} disabled={cleanJobText(draft).length < 100}>
               <Plus className="w-4 h-4 mr-1" /> Add to list
@@ -181,6 +229,7 @@ export function BatchView({ dossierContent, onOpen, onBack }: BatchViewProps) {
             </Button>
           </div>
         </div>
+        {importNote && <p className={cn("text-xs", importNote.ok ? "text-emerald-400" : "text-red-400")} role="status">{importNote.text}</p>}
         {!dossierContent && <p className="text-xs text-amber-400">Add your dossier in the Vault first.</p>}
       </div>
 
@@ -233,6 +282,16 @@ export function BatchView({ dossierContent, onOpen, onBack }: BatchViewProps) {
                   </div>
                 </div>
                 <div className="flex items-center gap-1 shrink-0">
+                  {item.url && (
+                    <a
+                      href={item.url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 text-xs text-zinc-400 hover:text-white px-2 py-1"
+                    >
+                      Posting <ExternalLink className="w-3 h-3" />
+                    </a>
+                  )}
                   {item.status === "done" && ev && (
                     <Button size="sm" variant="ghost" className="text-blue-300 hover:text-white" onClick={() => { update(item.id, { seen: true }); onOpen(item.id); }}>
                       Open <ArrowRight className="w-3 h-3 ml-1" />
