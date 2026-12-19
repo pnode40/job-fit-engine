@@ -260,18 +260,18 @@ export function BatchView({ dossierContent, onOpen, onBack }: BatchViewProps) {
             />
           </div>
           <div className="flex gap-3">
-            <Button variant="outline" onClick={addDraft} disabled={cleanJobText(draft).length < 100}>
+            <Button variant="outline" className="bg-transparent border-zinc-600 text-zinc-100 hover:bg-zinc-800 hover:text-white disabled:opacity-100 disabled:border-zinc-800 disabled:text-zinc-500" onClick={addDraft} disabled={cleanJobText(draft).length < 100}>
               <Plus className="w-4 h-4 mr-1" /> Add to list
             </Button>
             <Button
               onClick={runQueue}
               disabled={running || queued === 0 || !dossierContent}
-              className="bg-blue-600 hover:bg-blue-500 text-white"
+              className="bg-blue-600 hover:bg-blue-500 text-white disabled:opacity-100 disabled:bg-zinc-900 disabled:text-zinc-500"
             >
               {running ? <Loader2 className="w-4 h-4 mr-1 animate-spin" /> : <Play className="w-4 h-4 mr-1" />}
               {running ? "Scoring..." : `Quick score ${queued} job${queued === 1 ? "" : "s"}`}
             </Button>
-            <Button variant="outline" onClick={verifyTop} disabled={running || unverified === 0 || !dossierContent}>
+            <Button variant="outline" className="bg-transparent border-zinc-600 text-zinc-100 hover:bg-zinc-800 hover:text-white disabled:opacity-100 disabled:border-zinc-800 disabled:text-zinc-500" onClick={verifyTop} disabled={running || unverified === 0 || !dossierContent}>
               Verify top {Math.min(VERIFY_TOP, unverified)}
             </Button>
           </div>
