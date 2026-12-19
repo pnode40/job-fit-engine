@@ -11,6 +11,7 @@ import {
   Sparkles,
   AlertTriangle,
   ShieldAlert,
+  ExternalLink,
 } from "lucide-react";
 import { Button } from "./ui/button";
 import { Badge } from "./ui/badge";
@@ -27,6 +28,7 @@ interface VerdictViewProps {
   onDraftPitchNarrative: () => void;
   onAnalyzeAnother: () => void;
   onEditJD: () => void;
+  jobUrl?: string | null;
 }
 
 const TIER_CONFIG = {
@@ -106,6 +108,7 @@ export function VerdictView({
   onDraftPitchNarrative,
   onAnalyzeAnother,
   onEditJD,
+  jobUrl,
 }: VerdictViewProps) {
   const config = TIER_CONFIG[tier];
   const [quipIndex, setQuipIndex] = useState(0);
@@ -435,6 +438,16 @@ export function VerdictView({
       <div className="flex justify-end items-center gap-3 pt-4 border-t border-zinc-800/50">
         {tier === 4 && (
           <p className="text-xs text-zinc-600 mr-auto">Asset generation is disabled for Tier 4 matches.</p>
+        )}
+        {jobUrl && (
+          <a
+            href={jobUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center text-sm text-zinc-400 hover:text-white px-3 py-2"
+          >
+            <ExternalLink className="w-4 h-4 mr-1.5" /> Open job posting
+          </a>
         )}
         <Button
           size="lg"

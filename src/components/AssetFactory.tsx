@@ -11,6 +11,7 @@ import {
   BookOpen,
   Pencil,
   Eye,
+  ExternalLink,
 } from "lucide-react";
 import Markdown from "react-markdown";
 import { Button } from "./ui/button";
@@ -33,6 +34,7 @@ interface AssetFactoryProps {
   onUpdateResume: (markdown: string) => void;
   onUpdateCoverLetter: (markdown: string) => void;
   onNewApplication: () => void;
+  jobUrl?: string | null;
 }
 
 function extractNodeText(node: ReactNode): string {
@@ -63,6 +65,7 @@ export function AssetFactory({
   onUpdateResume,
   onUpdateCoverLetter,
   onNewApplication,
+  jobUrl,
 }: AssetFactoryProps) {
   const toast = useToast();
   const [localResume, setLocalResume] = useState(documents.resumeMarkdown);
@@ -256,6 +259,16 @@ export function AssetFactory({
           )}
         </div>
         <div className="flex items-center gap-2.5">
+          {jobUrl && (
+            <a
+              href={jobUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center h-9 px-3 rounded-md text-xs font-semibold bg-emerald-600 hover:bg-emerald-500 text-white"
+            >
+              <ExternalLink className="w-3.5 h-3.5 mr-1.5" /> Open job posting to apply
+            </a>
+          )}
           <Button
             onClick={onNewApplication}
             variant="outline"
