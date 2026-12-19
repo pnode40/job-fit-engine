@@ -62,6 +62,7 @@ export default function App() {
   const [activeStep, setActiveStep] = useState(1);
   const [activeTab, setActiveTab] = useState("resume");
   // Set when this tab was opened from the batch list for one job (?job=<id>).
+  const [jobUrl, setJobUrl] = useState<string | null>(null);
   const [batchJobId] = useState(() => new URLSearchParams(window.location.search).get("job"));
   const [batchMode, setBatchMode] = useState(() => safeGetItem("jfe_batch_mode") === "1");
 
@@ -110,6 +111,7 @@ export default function App() {
       toast.error("That job is no longer in your batch list.");
       return;
     }
+    setJobUrl(item.url ?? null);
     setJobDescription(item.jd);
     setEvaluation(item.evaluation);
     setDocuments(item.documents ?? null);
@@ -633,6 +635,7 @@ export default function App() {
                 onDraftPitchNarrative={() => (documents ? (setActiveTab("coverLetter"), setActiveStep(4)) : handleGenerate(true))}
                 onAnalyzeAnother={handleNewApplication}
                 onEditJD={() => setActiveStep(2)}
+                jobUrl={jobUrl}
               />
             )}
 
@@ -653,6 +656,7 @@ export default function App() {
                   setDocuments((prev) => prev ? { ...prev, coverLetterMarkdown: newMarkdown } : prev)
                 }
                 onNewApplication={handleNewApplication}
+                jobUrl={jobUrl}
               />
             )}
 
